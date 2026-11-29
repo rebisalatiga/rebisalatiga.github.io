@@ -38,7 +38,6 @@ function doPost(e) {
     }
 
     const blob = HtmlService.createHtmlOutput(html)
-      .getBlob()
       .getAs(MimeType.PDF)
       .setName(fileName);
     const file = folder.createFile(blob);

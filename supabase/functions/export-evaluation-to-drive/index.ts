@@ -102,7 +102,7 @@ Deno.serve(async (req: Request) => {
   const month = evaluation.evaluation_month ? String(evaluation.evaluation_month).slice(0,7) : "";
   const cycleLabel = cycle === "midterm" ? "Tengah Periode" : cycle === "full_period" ? "Seluruh Periode" : "Bulanan " + month;
   const folderPath = slug(period?.name || "Periode") + "/" + (cycle === "monthly" ? "Bulanan/" + month : cycle === "midterm" ? "Tengah Periode" : "Seluruh Periode");
-  const fileName = "SIGAP-" + slug(targetName) + "-oleh-" + slug(evaluatorProfile?.full_name || "pengurus") + "-" + slug(cycleLabel) + ".pdf";
+  const fileName = "SIGAP-" + slug(targetName) + "-oleh-" + slug(evaluatorProfile?.full_name || "pengurus") + "-" + slug(cycleLabel) + "-" + evaluationId.slice(0,8) + ".pdf";
   const detailRows = detailed.map(row => "<tr><td>" + esc(row.criterion.name) + "</td><td>" + Number(row.criterion.weight) + "%</td><td>" + Number(row.score) + "/5</td><td>" + esc(row.notes || "—") + "</td></tr>").join("");
   const html = "<!doctype html><html lang='id'><head><meta charset='utf-8'><style>" +
     "body{font:12px Arial,sans-serif;color:#17233f;line-height:1.55;margin:30px}" +
