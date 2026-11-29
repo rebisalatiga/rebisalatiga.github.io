@@ -246,7 +246,7 @@ function scoreForEvaluation(e) {
     const criterion=state.criteria.find(c=>c.id===s.criterion_id);
     if(criterion){weighted+=Number(s.score)*Number(criterion.weight);total+=Number(criterion.weight);}
   }
-  return total?(weighted/total*20):null;
+  return total?(weighted/total*20):(e.final_score!==null && e.final_score!==undefined ? Number(e.final_score) : null);
 }
 function evaluationPerson(e) {
   const nominal=e.subject_roster_id?state.roster.find(m=>m.id===e.subject_roster_id):null;
@@ -499,14 +499,14 @@ function renderEvaluationCard(e) {
   });
   let weighted=0,weightTotal=0;
   for(const s of values){const c=state.criteria.find(x=>x.id===s.criterion_id);if(c){weighted+=Number(s.score)*Number(c.weight);weightTotal+=Number(c.weight);}}
-  const score=weightTotal?(weighted/weightTotal*20).toFixed(1):"—";
+  const score=weightTotal?(weighted/weightTotal*20).toFixed(1):(e.final_score!==null && e.final_score!==undefined?Number(e.final_score).toFixed(1):"—");
   const displayName=bureauTarget?("Biro "+bureauTarget.name):(rosterTarget?.full_name||(target?memberName(target):"Pengurus"));
   const displayUnit=unitFor(bureauTarget?.parent_id||rosterTarget?.unit_id||target?.unit_id)?.name||"";
   const displayPosition=bureauTarget?"Penilaian kinerja biro":(rosterTarget?.position_title||(target?roleLabels[target.role]||target.role:""));
   const scoreDetails=values.map(s=>{
     const c=state.criteria.find(x=>x.id===s.criterion_id);
     return c?'<div class="score-reason-row"><div><strong>'+esc(c.name)+'</strong><span>'+Number(s.score)+'/5 · Bobot '+Number(c.weight)+'%</span></div><p>'+esc(s.notes||"Belum ada alasan tertulis.")+'</p></div>':"";
-  }).join("");
+  }).join("") || (e.drive_file_url?'<p class="muted">Rincian indikator dan alasan penilaian sudah diarsipkan dalam PDF Google Drive.</p>':'<p class="muted">Belum ada rincian skor tersimpan.</p>');
   const reviewAction=isAdmin()&&e.status==="submitted" ? '<button class="btn btn-ghost" data-review-evaluation="'+e.id+'">Tandai sudah ditinjau</button>' : "";
   const bureauReportAction=bureauTarget?'<button class="btn btn-ghost" data-print-bureau="'+bureauTarget.id+'">Cetak rapor biro</button>':"";
   const driveAllowed=isAdmin()||evaluator?.user_id===state.user?.id;
