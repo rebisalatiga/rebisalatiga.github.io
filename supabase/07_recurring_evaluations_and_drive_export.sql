@@ -16,6 +16,9 @@ alter table public.evaluations add constraint evaluations_cycle_month_check chec
   or (evaluation_cycle in ('midterm','full_period') and evaluation_month is null)
 );
 alter table public.evaluation_scores add column if not exists notes text;
+alter table public.evaluation_scores alter column notes set not null;
+alter table public.evaluation_scores drop constraint if exists evaluation_scores_notes_required_check;
+alter table public.evaluation_scores add constraint evaluation_scores_notes_required_check check (char_length(btrim(notes)) >= 3);
 
 -- Hilangkan pembatasan satu penilaian per target untuk seluruh periode.
 alter table public.evaluations drop constraint if exists evaluations_period_id_evaluator_membership_id_subject_membe_key;
