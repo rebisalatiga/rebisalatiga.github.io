@@ -1,6 +1,6 @@
 # Integrasi Google Drive SIGAP PMII FEBI
 
-Folder tujuan: https://drive.google.com/drive/folders/1X8PS-gXAWTT74rHI6jNufhzENEQ5TxW
+Folder tujuan: https://drive.google.com/drive/folders/1X8PS-gXAWTT74rHI6jNufhzENEQ5TxXW
 
 ## Cara kerja
 
