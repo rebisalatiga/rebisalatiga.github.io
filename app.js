@@ -514,7 +514,7 @@ function renderEvaluationCard(e) {
   const cycle=esc(evaluationCycleLabel(e));
   return '<article class="eval-card"><div class="eval-meta"><div><h4>'+esc(displayName)+'</h4><div class="tiny muted">'+esc(displayUnit)+' · '+esc(displayPosition)+' · Dinilai oleh '+esc(evaluator?memberName(evaluator):"Pengurus")+'</div><div class="evaluation-cycle-label">'+cycle+'</div></div><span class="badge '+(e.status==="submitted"?"gold":e.status==="reviewed"?"":"grey")+'">'+esc(e.status==="submitted"?"Terkirim":e.status==="reviewed"?"Ditinjau":"Draft")+'</span></div><p>'+esc(e.strengths||"Belum ada catatan kekuatan.")+'</p><div class="small"><strong>Nilai akhir: '+score+(score==="—"?"":" / 100")+'</strong> <span class="muted">· '+dateText(e.created_at)+'</span></div><div class="tiny muted" style="margin-top:7px">Perbaikan: '+esc(e.improvements||"—")+' · Kendala: '+esc(e.obstacles||"—")+' · Rekomendasi: '+esc(e.recommendations||"—")+'</div>'+
     '<details class="score-reasons"><summary>Lihat skor dan alasan per indikator ('+values.length+')</summary>'+(scoreDetails||'<p class="muted">Belum ada rincian skor.</p>')+'</details>'+
-    '<div class="eval-card-actions">'+reviewAction+bureauReportAction+driveAction+'</div></article>';
+    '<div class="eval-card-actions">'+reviewAction+'<button class="btn btn-ghost" data-preview-evaluation="'+e.id+'">Pratinjau rapor</button>'+bureauReportAction+driveAction+'</div></article>';
 }
 function renderEvaluationForm(kind,targets,criteria,p,evaluator) {
   const isBureau=kind==="bureau";
@@ -691,50 +691,89 @@ function openRosterEditor(id) {
     } catch(error){toast(error.message,true);button.disabled=false;}
   });
 }
-function printRosterReport(id) {
-  const person=state.roster.find(m=>m.id===id);
-  if(!person) return;
-  const evaluations=state.evaluations.filter(e=>e.subject_roster_id===id && e.period_id===person.period_id)
-    .sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
-  const period=state.periods.find(p=>p.id===person.period_id);
-  const unit=unitFor(person.unit_id);
-  const evalHtml=evaluations.length?evaluations.map((e,index)=>{
-    const scores=state.scores.filter(s=>s.evaluation_id===e.id);
-    let weighted=0,total=0;
-    const rows=scores.map(s=>{
-      const criterion=state.criteria.find(c=>c.id===s.criterion_id);
-      if(!criterion) return "";
-      weighted+=Number(s.score)*Number(criterion.weight);total+=Number(criterion.weight);
-      return '<tr><td>'+esc(criterion.name)+'</td><td>'+Number(criterion.weight)+'%</td><td>'+Number(s.score)+'/5</td></tr>';
-    }).join("");
-    const final=total?(weighted/total*20).toFixed(1):"—";
-    return '<section class="entry"><h2>Penilaian '+(index+1)+' · '+dateText(e.created_at)+'</h2><p class="score">Nilai akhir: <strong>'+final+(final==="—"?"":" / 100")+'</strong></p><table><thead><tr><th>Indikator</th><th>Bobot</th><th>Skor</th></tr></thead><tbody>'+rows+'</tbody></table><h3>Kekuatan</h3><p>'+esc(e.strengths||"—")+'</p><h3>Hal yang perlu ditingkatkan</h3><p>'+esc(e.improvements||"—")+'</p><h3>Kendala</h3><p>'+esc(e.obstacles||"—")+'</p><h3>Rekomendasi</h3><p>'+esc(e.recommendations||"—")+'</p></section>';
-  }).join(""):'<p>Belum ada penilaian untuk anggota ini.</p>';
-  const popup=window.open("","_blank");
-  if(!popup){toast("Izinkan pop-up browser untuk mencetak rapor.",true);return;}
-  popup.document.write('<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Rapor - '+esc(person.full_name)+'</title><style>body{font:14px Arial,sans-serif;color:#17251e;margin:32px;line-height:1.5}h1{font-size:24px;margin-bottom:4px}h2{font-size:17px;border-bottom:1px solid #bbb;padding-bottom:6px}h3{font-size:13px;margin:12px 0 2px}p{margin:2px 0 8px}.meta{margin:18px 0;padding:14px;border:1px solid #ccc;border-radius:8px}.score{font-size:18px}table{width:100%;border-collapse:collapse;margin:10px 0}th,td{text-align:left;border:1px solid #ccc;padding:7px}.entry{page-break-inside:avoid;border-top:2px solid #234c37;margin-top:22px;padding-top:4px}.muted{color:#66736b}@media print{body{margin:16mm}.entry{break-inside:avoid}}</style></head><body><h1>RAPOR ANGGOTA PMII FEBI</h1><p class="muted">Sistem Informasi Evaluasi dan Penilaian Kepengurusan</p><div class="meta"><p><b>Nama:</b> '+esc(person.full_name)+'</p><p><b>NIM:</b> '+esc(person.nim||"—")+'</p><p><b>Angkatan:</b> '+esc(person.cohort||"—")+'</p><p><b>Jabatan:</b> '+esc(person.position_title||"Anggota")+'</p><p><b>Unit:</b> '+esc(unit?.name||"—")+'</p><p><b>Periode:</b> '+esc(period?.name||"—")+'</p></div>'+evalHtml+'<p class="muted" style="margin-top:36px">Dokumen dihasilkan dari SIGAP PMII FEBI.</p><script>window.onload=()=>window.print();<\/script></body></html>');
-  popup.document.close();
+
+const PMII_REPORT_LOGO="https://upload.wikimedia.org/wikipedia/commons/c/c3/Logo_PMII.png";
+function pmiiReportShell(title,subtitle,meta,body,signatures){
+  const css=[
+    "*{box-sizing:border-box}html{background:#edf0f4}body{margin:0;padding:70px 18px 30px;background:#edf0f4;color:#17233f;font:12px/1.6 Georgia,'Times New Roman',serif}",
+    ".toolbar{position:fixed;z-index:4;inset:0 0 auto;display:flex;justify-content:space-between;align-items:center;padding:12px 18px;background:#111a3d;color:#fff;font:12px Arial,sans-serif}.toolbar button{margin-left:7px;padding:9px 13px;border:1px solid #d9b500;border-radius:6px;background:#f2c500;color:#111a3d;font-weight:700;cursor:pointer}.toolbar .secondary{background:transparent;color:#fff;border-color:#64708e}",
+    ".paper{width:210mm;min-height:297mm;margin:auto;padding:16mm 18mm;background:#fff;box-shadow:0 8px 38px rgba(20,30,55,.12)}.head{display:flex;align-items:center;gap:15px;min-height:82px}.logo{width:70px;height:74px;object-fit:contain;flex:none}.org{font:700 15px/1.3 Arial,sans-serif;letter-spacing:.03em;color:#111a3d}.rayon{font:700 13px Arial,sans-serif;margin-top:3px;color:#111a3d}.faculty{font:600 10px Arial,sans-serif;margin-top:4px;color:#364462}.kind{font:9px Arial,sans-serif;margin-top:6px;color:#68748c;letter-spacing:.07em;text-transform:uppercase}.rule{height:5px;margin:12px 0 20px;border-top:2px solid #111a3d;border-bottom:1px solid #c69d00}",
+    ".title{text-align:center;margin:0;font:700 17px Arial,sans-serif;letter-spacing:.05em;color:#111a3d}.subtitle{text-align:center;margin:5px 0 18px;font:11px Arial,sans-serif;color:#69758b}.meta{display:grid;grid-template-columns:1fr 1fr;gap:0 18px;margin:18px 0;padding:12px 14px;border:1px solid #cbd2df;background:#fbfcfe}.meta-item{display:grid;grid-template-columns:100px 1fr;gap:7px;padding:4px 0;font:11px Arial,sans-serif}.meta-item span{color:#68748b}.meta-item strong{color:#182544;overflow-wrap:anywhere}",
+    ".score{display:flex;justify-content:space-between;align-items:center;margin:14px 0;padding:12px 15px;border-left:4px solid #c49b00;background:#f8f6ec;font:11px Arial,sans-serif}.score strong{font-size:25px;color:#111a3d}.section-title{margin:21px 0 8px;padding-bottom:6px;border-bottom:1px solid #c9d0de;font:700 12px Arial,sans-serif;letter-spacing:.04em;color:#17274c;text-transform:uppercase}",
+    "table{width:100%;border-collapse:collapse;margin:9px 0 15px;font:10.5px/1.5 Arial,sans-serif}thead{display:table-header-group}th{background:#eef1f6;color:#1b2a4c;text-align:left}th,td{padding:8px 9px;border:1px solid #cbd2df;vertical-align:top}td{color:#25324c}.notes{display:grid;grid-template-columns:1fr 1fr;gap:9px}.note{padding:10px 12px;border:1px solid #dce1e9;background:#fcfcfd;break-inside:avoid}.note h3{margin:0 0 5px;font:700 10px Arial,sans-serif;color:#26375e;text-transform:uppercase}.note p{margin:0;white-space:pre-wrap}.entry{margin-top:20px;padding-top:6px;border-top:2px solid #18294f;break-inside:avoid}.entryhead{display:flex;justify-content:space-between;gap:12px}.entry h2{margin:3px 0;font:700 13px Arial,sans-serif;color:#17264a}.entrylabel{font:9px Arial,sans-serif;color:#8b6c00;text-transform:uppercase}.muted{color:#69758b}",
+    ".signatures{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:34px;break-inside:avoid}.sig{text-align:center;min-height:105px;font:10px Arial,sans-serif}.sig strong{display:block}.space{height:55px}.sigline{width:78%;margin:0 auto 3px;border-bottom:1px solid #25324c}.foot{margin-top:24px;padding-top:8px;border-top:1px solid #d9dee8;text-align:center;color:#8590a2;font:8px/1.5 Arial,sans-serif}.foot a{color:#596782}",
+    "@page{size:A4;margin:0}@media print{html,body{background:#fff;padding:0;margin:0}.toolbar{display:none}.paper{width:auto;min-height:0;margin:0;padding:14mm 16mm;box-shadow:none}.entry,.note,.signatures{break-inside:avoid}}@media(max-width:760px){body{padding:65px 0 0}.paper{width:100%;min-height:0;padding:20px 15px}.logo{width:55px;height:60px}.org{font-size:11px}.rayon{font-size:10px}.faculty{font-size:9px}.meta,.notes{grid-template-columns:1fr}.meta-item{grid-template-columns:95px 1fr}.toolbar{padding:9px}.toolbar strong{display:none}}"
+  ].join("");
+  const items='<div class="meta">'+meta.map(x=>'<div class="meta-item"><span>'+esc(x[0])+'</span><strong>'+esc(x[1]||"—")+'</strong></div>').join("")+'</div>';
+  return '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(title)+'</title><style>'+css+'</style></head><body><div class="toolbar"><strong>PRATINJAU DOKUMEN · SIGAP PMII FEBI</strong><div><button onclick="window.print()">Cetak / Simpan PDF</button><button class="secondary" onclick="window.close()">Tutup</button></div></div><main class="paper"><header class="head"><img class="logo" src="'+PMII_REPORT_LOGO+'" alt="Lambang PMII"><div><div class="org">PERGERAKAN MAHASISWA ISLAM INDONESIA</div><div class="rayon">PENGURUS RAYON EKONOMI DAN BISNIS ISLAM</div><div class="faculty">FAKULTAS EKONOMI DAN BISNIS ISLAM</div><div class="kind">Format administrasi internal kepengurusan</div></div></header><div class="rule"></div><h1 class="title">'+esc(title)+'</h1><p class="subtitle">'+esc(subtitle||"")+'</p>'+items+body+(signatures||"")+'<footer class="foot">Dihasilkan melalui SIGAP PMII FEBI · Dokumen administrasi internal organisasi<br>Lambang PMII bersumber dari pmii.id melalui <a href="https://commons.wikimedia.org/wiki/File:Logo_PMII.png">Wikimedia Commons</a> · CC BY-SA 4.0</footer></main></body></html>';
 }
-function printBureauReport(unitId) {
-  const unit=unitFor(unitId), p=periodActive();
-  if(!unit || !p || !canManageUnit(unitId)) return;
-  const evaluations=state.evaluations.filter(e=>e.subject_unit_id===unitId && e.period_id===p.id)
-    .sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+function openReportPreview(html,message){
+  const popup=window.open("","_blank");
+  if(!popup){toast(message||"Izinkan pop-up browser untuk membuka pratinjau rapor.",true);return;}
+  popup.document.open();popup.document.write(html);popup.document.close();
+}
+function reportSignatures(leftTitle,rightTitle,rightName){
+  return '<section class="signatures"><div class="sig"><p>Mengetahui,<br><strong>'+esc(leftTitle)+'</strong></p><div class="space"></div><div class="sigline"></div><span>Nama dan tanda tangan</span></div><div class="sig"><p><strong>'+esc(rightTitle)+'</strong></p><div class="space"></div><div class="sigline"></div><span>'+esc(rightName||"Nama dan tanda tangan")+'</span></div></section>';
+}
+function evaluationReportDocument(e){
+  const roster=e.subject_roster_id?state.roster.find(m=>m.id===e.subject_roster_id):null;
+  const membership=e.subject_membership_id?state.memberships.find(m=>m.id===e.subject_membership_id):null;
+  const bureau=e.subject_unit_id?unitFor(e.subject_unit_id):null;
+  const evaluator=state.memberships.find(m=>m.id===e.evaluator_membership_id);
+  const person=bureau?"Biro "+bureau.name:(roster?.full_name||(membership?memberName(membership):"Pengurus"));
+  const unit=unitFor(bureau?.parent_id||roster?.unit_id||membership?.unit_id)?.name||"—";
+  const position=bureau?"Penilaian kinerja biro":(roster?.position_title||(membership?roleLabels[membership.role]||membership.role:"—"));
+  const period=state.periods.find(p=>p.id===e.period_id)||periodActive();
+  const scores=state.scores.filter(s=>s.evaluation_id===e.id).sort((a,b)=>Number(state.criteria.find(c=>c.id===a.criterion_id)?.sort_order||0)-Number(state.criteria.find(c=>c.id===b.criterion_id)?.sort_order||0));
+  const rows=scores.map(s=>{const c=state.criteria.find(x=>x.id===s.criterion_id);return c?'<tr><td>'+esc(c.name)+'</td><td>'+Number(c.weight)+'%</td><td><strong>'+Number(s.score)+'/5</strong></td><td>'+esc(s.notes||"—")+'</td></tr>':""}).join("");
+  const final=scoreForEvaluation(e),score=final===null?"—":final.toFixed(1);
+  const body='<div class="score"><div>CAPAIAN NILAI AKHIR<br><strong>'+score+'</strong><br><span class="muted">Skala 0–100</span></div><div class="muted">Status: '+(e.status==="reviewed"?"Telah ditinjau":"Telah dikirim")+'</div></div>'+
+    '<h2 class="section-title">Hasil penilaian indikator</h2><table><thead><tr><th>Indikator</th><th>Bobot</th><th>Skor</th><th>Alasan / bukti penilaian</th></tr></thead><tbody>'+(rows||'<tr><td colspan="4">Rincian indikator tersimpan pada arsip PDF Google Drive.</td></tr>')+'</tbody></table>'+
+    '<h2 class="section-title">Catatan evaluasi</h2><div class="notes"><div class="note"><h3>Kekuatan</h3><p>'+esc(e.strengths||"—")+'</p></div><div class="note"><h3>Hal yang perlu ditingkatkan</h3><p>'+esc(e.improvements||"—")+'</p></div><div class="note"><h3>Kendala</h3><p>'+esc(e.obstacles||"—")+'</p></div><div class="note"><h3>Rekomendasi</h3><p>'+esc(e.recommendations||"—")+'</p></div></div>'+
+    (e.drive_file_url?'<p class="muted" style="font:10px Arial,sans-serif">Arsip rincian: <a href="'+esc(e.drive_file_url)+'">Buka PDF Google Drive</a></p>':"");
+  return pmiiReportShell(bureau?"RAPOR EVALUASI KINERJA BIRO":"RAPOR PENILAIAN PENGURUS","Periode "+(period?.name||"—"),[
+    ["Nama yang dinilai",person],["Jabatan",position],["Unit organisasi",unit],["Periode kepengurusan",period?.name||"—"],
+    ["Siklus evaluasi",evaluationCycleLabel(e)],["Penilai",evaluator?memberName(evaluator):"Pengurus"],
+    ["Tanggal penilaian",dateText(e.submitted_at||e.created_at)],["Status dokumen",e.status==="reviewed"?"Telah ditinjau":"Telah dikirim"]
+  ],body,reportSignatures("Ketua Rayon","Penilai / Evaluator",evaluator?memberName(evaluator):"Nama penilai"));
+}
+function previewEvaluationReport(id){
+  const e=state.evaluations.find(item=>item.id===id);
+  if(!e){toast("Data penilaian tidak ditemukan.",true);return;}
+  openReportPreview(evaluationReportDocument(e));
+}
+function printRosterReport(id){
+  const person=state.roster.find(m=>m.id===id);if(!person)return;
+  const evaluations=state.evaluations.filter(e=>e.subject_roster_id===id&&e.period_id===person.period_id).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+  const period=state.periods.find(p=>p.id===person.period_id),unit=unitFor(person.unit_id);
+  const sections=evaluations.length?evaluations.map((e,i)=>{
+    const evaluator=state.memberships.find(m=>m.id===e.evaluator_membership_id);let weighted=0,total=0;
+    const rows=state.scores.filter(s=>s.evaluation_id===e.id).map(s=>{const c=state.criteria.find(x=>x.id===s.criterion_id);if(!c)return"";weighted+=Number(s.score)*Number(c.weight);total+=Number(c.weight);return'<tr><td>'+esc(c.name)+'</td><td>'+Number(c.weight)+'%</td><td><strong>'+Number(s.score)+'/5</strong></td><td>'+esc(s.notes||"—")+'</td></tr>'}).join("");
+    const score=total?(weighted/total*20).toFixed(1):(e.final_score!==null&&e.final_score!==undefined?Number(e.final_score).toFixed(1):"—");
+    return'<section class="entry"><div class="entryhead"><div><div class="entrylabel">'+esc(evaluationCycleLabel(e))+'</div><h2>Penilaian '+(i+1)+' · '+esc(dateText(e.submitted_at||e.created_at))+'</h2><span class="muted">Penilai: '+esc(evaluator?memberName(evaluator):"Pengurus")+'</span></div><strong>'+score+'</strong></div><table><thead><tr><th>Indikator</th><th>Bobot</th><th>Skor</th><th>Alasan penilaian</th></tr></thead><tbody>'+(rows||'<tr><td colspan="4">Rincian skor telah diarsipkan di Google Drive.</td></tr>')+'</tbody></table><div class="notes"><div class="note"><h3>Kekuatan</h3><p>'+esc(e.strengths||"—")+'</p></div><div class="note"><h3>Perlu ditingkatkan</h3><p>'+esc(e.improvements||"—")+'</p></div><div class="note"><h3>Kendala</h3><p>'+esc(e.obstacles||"—")+'</p></div><div class="note"><h3>Rekomendasi</h3><p>'+esc(e.recommendations||"—")+'</p></div></div></section>';
+  }).join(""):'<div class="note"><h3>Belum ada penilaian</h3><p>Belum tersedia riwayat penilaian untuk anggota ini.</p></div>';
+  const html=pmiiReportShell("RAPOR PERKEMBANGAN PENGURUS","Evaluasi dan penilaian kepengurusan PMII FEBI",[
+    ["Nama lengkap",person.full_name],["NIM",person.nim||"—"],["Angkatan",person.cohort||"—"],["Jabatan",person.position_title||"Anggota"],
+    ["Unit organisasi",unit?.name||"—"],["Periode kepengurusan",period?.name||"—"],["Jumlah penilaian",String(evaluations.length)]
+  ],'<h2 class="section-title">Riwayat penilaian dan evaluasi</h2>'+sections,reportSignatures("Ketua Rayon","Pengurus yang dinilai",person.full_name));
+  openReportPreview(html,"Izinkan pop-up browser untuk membuka pratinjau rapor.");
+}
+function printBureauReport(unitId){
+  const unit=unitFor(unitId),p=periodActive();if(!unit||!p||!canManageUnit(unitId))return;
+  const evaluations=state.evaluations.filter(e=>e.subject_unit_id===unitId&&e.period_id===p.id).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
   const parent=unitFor(unit.parent_id);
-  const entries=evaluations.map((e,index)=>{
-    const rows=state.scores.filter(score=>score.evaluation_id===e.id).map(score=>{
-      const criterion=state.criteria.find(c=>c.id===score.criterion_id);
-      return criterion?'<tr><td>'+esc(criterion.name)+'</td><td>'+Number(criterion.weight)+'%</td><td>'+Number(score.score)+'/5</td><td>'+esc(score.notes||"—")+'</td></tr>':"";
-    }).join("") || (e.drive_file_url?'<tr><td colspan="4">Rincian indikator dan alasan penilaian telah diarsipkan di <a href="'+esc(e.drive_file_url)+'" target="_blank">PDF Google Drive</a>.</td></tr>':'<tr><td colspan="4">Rincian skor belum tersedia.</td></tr>');
+  const entries=evaluations.length?evaluations.map((e,i)=>{
+    const evaluator=state.memberships.find(m=>m.id===e.evaluator_membership_id);
+    const rows=state.scores.filter(s=>s.evaluation_id===e.id).map(s=>{const c=state.criteria.find(x=>x.id===s.criterion_id);return c?'<tr><td>'+esc(c.name)+'</td><td>'+Number(c.weight)+'%</td><td><strong>'+Number(s.score)+'/5</strong></td><td>'+esc(s.notes||"—")+'</td></tr>':""}).join("");
     const final=scoreForEvaluation(e);
-    const archived=e.drive_file_url;
-    return '<section class="entry"><h2>Penilaian '+(index+1)+' · '+esc(evaluationCycleLabel(e))+' · '+dateText(e.created_at)+'</h2><p class="score">Nilai akhir: <strong>'+(final===null?"—":final.toFixed(1)+" / 100")+'</strong></p><table><thead><tr><th>Indikator</th><th>Bobot</th><th>Skor</th><th>Alasan penilaian</th></tr></thead><tbody>'+rows+'</tbody></table>'+(archived?'<p>Catatan lengkap evaluasi: <a href="'+esc(archived)+'" target="_blank">Buka PDF di Google Drive</a></p>':'<h3>Kekuatan</h3><p>'+esc(e.strengths||"—")+'</p><h3>Hal yang perlu ditingkatkan</h3><p>'+esc(e.improvements||"—")+'</p><h3>Kendala</h3><p>'+esc(e.obstacles||"—")+'</p><h3>Rekomendasi</h3><p>'+esc(e.recommendations||"—")+'</p>')+'</section>';
-  }).join("") || "<p>Belum ada penilaian untuk biro ini.</p>";
-  const popup=window.open("","_blank");
-  if(!popup){toast("Izinkan pop-up browser untuk mencetak rapor biro.",true);return;}
-  popup.document.write('<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Rapor Biro '+esc(unit.name)+'</title><style>body{font:14px Arial,sans-serif;color:#17251e;margin:32px;line-height:1.5}h1{font-size:24px;margin-bottom:4px}h2{font-size:17px;border-bottom:1px solid #bbb;padding-bottom:6px}h3{font-size:13px;margin:12px 0 2px}p{margin:2px 0 8px}.meta{margin:18px 0;padding:14px;border:1px solid #ccc;border-radius:8px}.score{font-size:18px}table{width:100%;border-collapse:collapse;margin:10px 0}th,td{text-align:left;border:1px solid #ccc;padding:7px}.entry{page-break-inside:avoid;border-top:2px solid #234c37;margin-top:22px;padding-top:4px}.muted{color:#66736b}@media print{body{margin:16mm}.entry{break-inside:avoid}}</style></head><body><h1>RAPOR KINERJA BIRO</h1><p class="muted">SIGAP PMII FEBI · '+esc(p.name)+'</p><div class="meta"><p><b>Nama biro:</b> '+esc(unit.name)+'</p><p><b>Bidang:</b> '+esc(parent?.name||"—")+'</p><p><b>Periode:</b> '+esc(p.name)+'</p></div>'+entries+'<p class="muted" style="margin-top:36px">Dokumen dihasilkan dari SIGAP PMII FEBI.</p><script>window.onload=()=>window.print();<\\/script></body></html>');
-  popup.document.close();
+    return'<section class="entry"><div class="entryhead"><div><div class="entrylabel">'+esc(evaluationCycleLabel(e))+'</div><h2>Evaluasi '+(i+1)+' · '+esc(dateText(e.submitted_at||e.created_at))+'</h2><span class="muted">Penilai: '+esc(evaluator?memberName(evaluator):"Pengurus")+'</span></div><strong>'+(final===null?"—":final.toFixed(1))+'</strong></div><table><thead><tr><th>Indikator</th><th>Bobot</th><th>Skor</th><th>Alasan penilaian</th></tr></thead><tbody>'+(rows||'<tr><td colspan="4">Rincian skor telah diarsipkan di Google Drive.</td></tr>')+'</tbody></table><div class="notes"><div class="note"><h3>Kekuatan</h3><p>'+esc(e.strengths||"—")+'</p></div><div class="note"><h3>Perlu ditingkatkan</h3><p>'+esc(e.improvements||"—")+'</p></div><div class="note"><h3>Kendala</h3><p>'+esc(e.obstacles||"—")+'</p></div><div class="note"><h3>Rekomendasi</h3><p>'+esc(e.recommendations||"—")+'</p></div></div></section>';
+  }).join(""):'<div class="note"><h3>Belum ada penilaian</h3><p>Belum tersedia hasil evaluasi untuk biro ini.</p></div>';
+  const html=pmiiReportShell("RAPOR KINERJA BIRO","Evaluasi unit kerja PMII FEBI",[
+    ["Nama biro",unit.name],["Bidang",parent?.name||"—"],["Periode kepengurusan",p.name],["Jumlah evaluasi",String(evaluations.length)]
+  ],'<h2 class="section-title">Riwayat penilaian kinerja biro</h2>'+entries,reportSignatures("Ketua Rayon","Kepala Bidang "+(parent?.name||"Terkait")));
+  openReportPreview(html,"Izinkan pop-up browser untuk membuka pratinjau rapor biro.");
 }
+
 function renderAdmin() {
   const pending=state.profiles.filter(p=>p.account_status==="pending");
   const approved=state.profiles.filter(p=>p.account_status==="active");
@@ -1132,6 +1171,8 @@ document.addEventListener("click",async event=>{
     } catch(e){toast(e.message,true);toggleRoster.disabled=false;}
     return;
   }
+  const previewEval=event.target.closest("[data-preview-evaluation]");
+  if(previewEval){previewEvaluationReport(previewEval.dataset.previewEvaluation);return;}
   const exportEval=event.target.closest("[data-export-evaluation]");
   if(exportEval){
     exportEval.disabled=true;
