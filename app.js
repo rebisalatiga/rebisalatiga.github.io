@@ -977,7 +977,7 @@ async function submitEvaluation(form,expectedKind) {
   const cycle=values.evaluation_cycle||"monthly";
   if(!["monthly","midterm","full_period"].includes(cycle)) throw new Error("Pilih siklus penilaian yang valid.");
   const month=cycle==="monthly"?String(values.evaluation_month||""):"";
-  if(cycle==="monthly" && !/^\\d{4}-\\d{2}$/.test(month)) throw new Error("Pilih bulan penilaian.");
+  if(cycle==="monthly" && !/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error("Pilih bulan penilaian.");
   const criteria=state.criteria.filter(c=>c.period_id===null || c.period_id===p.id);
   if(!criteria.length) throw new Error("Indikator penilaian untuk periode ini belum tersedia.");
   for(const c of criteria){
