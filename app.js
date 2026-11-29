@@ -725,9 +725,10 @@ function printBureauReport(unitId) {
     const rows=state.scores.filter(score=>score.evaluation_id===e.id).map(score=>{
       const criterion=state.criteria.find(c=>c.id===score.criterion_id);
       return criterion?'<tr><td>'+esc(criterion.name)+'</td><td>'+Number(criterion.weight)+'%</td><td>'+Number(score.score)+'/5</td><td>'+esc(score.notes||"—")+'</td></tr>':"";
-    }).join("");
+    }).join("") || (e.drive_file_url?'<tr><td colspan="4">Rincian indikator dan alasan penilaian telah diarsipkan di <a href="'+esc(e.drive_file_url)+'" target="_blank">PDF Google Drive</a>.</td></tr>':'<tr><td colspan="4">Rincian skor belum tersedia.</td></tr>');
     const final=scoreForEvaluation(e);
-    return '<section class="entry"><h2>Penilaian '+(index+1)+' · '+esc(evaluationCycleLabel(e))+' · '+dateText(e.created_at)+'</h2><p class="score">Nilai akhir: <strong>'+(final===null?"—":final.toFixed(1)+" / 100")+'</strong></p><table><thead><tr><th>Indikator</th><th>Bobot</th><th>Skor</th><th>Alasan penilaian</th></tr></thead><tbody>'+rows+'</tbody></table><h3>Kekuatan</h3><p>'+esc(e.strengths||"—")+'</p><h3>Hal yang perlu ditingkatkan</h3><p>'+esc(e.improvements||"—")+'</p><h3>Kendala</h3><p>'+esc(e.obstacles||"—")+'</p><h3>Rekomendasi</h3><p>'+esc(e.recommendations||"—")+'</p></section>';
+    const archived=e.drive_file_url;
+    return '<section class="entry"><h2>Penilaian '+(index+1)+' · '+esc(evaluationCycleLabel(e))+' · '+dateText(e.created_at)+'</h2><p class="score">Nilai akhir: <strong>'+(final===null?"—":final.toFixed(1)+" / 100")+'</strong></p><table><thead><tr><th>Indikator</th><th>Bobot</th><th>Skor</th><th>Alasan penilaian</th></tr></thead><tbody>'+rows+'</tbody></table>'+(archived?'<p>Catatan lengkap evaluasi: <a href="'+esc(archived)+'" target="_blank">Buka PDF di Google Drive</a></p>':'<h3>Kekuatan</h3><p>'+esc(e.strengths||"—")+'</p><h3>Hal yang perlu ditingkatkan</h3><p>'+esc(e.improvements||"—")+'</p><h3>Kendala</h3><p>'+esc(e.obstacles||"—")+'</p><h3>Rekomendasi</h3><p>'+esc(e.recommendations||"—")+'</p>')+'</section>';
   }).join("") || "<p>Belum ada penilaian untuk biro ini.</p>";
   const popup=window.open("","_blank");
   if(!popup){toast("Izinkan pop-up browser untuk mencetak rapor biro.",true);return;}
