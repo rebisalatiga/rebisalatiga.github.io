@@ -482,21 +482,39 @@ function bureauEvaluationTargets() {
     }))
     .sort((a,b)=>a.full_name.localeCompare(b.full_name,"id"));
 }
+function evaluationCycleLabel(e){
+  if(e.evaluation_cycle==="midterm") return "Evaluasi tengah periode";
+  if(e.evaluation_cycle==="full_period") return "Evaluasi seluruh periode";
+  const month=e.evaluation_month?new Date(e.evaluation_month+"T00:00:00").toLocaleDateString("id-ID",{month:"long",year:"numeric"}):"Bulanan";
+  return "Penilaian bulanan · "+month;
+}
 function renderEvaluationCard(e) {
   const rosterTarget=e.subject_roster_id?state.roster.find(m=>m.id===e.subject_roster_id):null;
   const target=e.subject_membership_id?state.memberships.find(m=>m.id===e.subject_membership_id):null;
   const bureauTarget=e.subject_unit_id?unitFor(e.subject_unit_id):null;
   const evaluator=state.memberships.find(m=>m.id===e.evaluator_membership_id);
-  const values=state.scores.filter(s=>s.evaluation_id===e.id);
+  const values=state.scores.filter(s=>s.evaluation_id===e.id).sort((a,b)=>{
+    const ca=state.criteria.find(c=>c.id===a.criterion_id),cb=state.criteria.find(c=>c.id===b.criterion_id);
+    return Number(ca?.sort_order||0)-Number(cb?.sort_order||0);
+  });
   let weighted=0,weightTotal=0;
   for(const s of values){const c=state.criteria.find(x=>x.id===s.criterion_id);if(c){weighted+=Number(s.score)*Number(c.weight);weightTotal+=Number(c.weight);}}
   const score=weightTotal?(weighted/weightTotal*20).toFixed(1):"—";
   const displayName=bureauTarget?("Biro "+bureauTarget.name):(rosterTarget?.full_name||(target?memberName(target):"Pengurus"));
   const displayUnit=unitFor(bureauTarget?.parent_id||rosterTarget?.unit_id||target?.unit_id)?.name||"";
   const displayPosition=bureauTarget?"Penilaian kinerja biro":(rosterTarget?.position_title||(target?roleLabels[target.role]||target.role:""));
-  const reviewAction=isAdmin()&&e.status==="submitted" ? '<div style="margin-top:12px"><button class="btn btn-ghost" data-review-evaluation="'+e.id+'">Tandai sudah ditinjau</button></div>' : "";
-  const bureauReportAction=bureauTarget?'<div style="margin-top:12px"><button class="btn btn-ghost" data-print-bureau="'+bureauTarget.id+'">Cetak rapor biro</button></div>':"";
-  return '<article class="eval-card"><div class="eval-meta"><div><h4>'+esc(displayName)+'</h4><div class="tiny muted">'+esc(displayUnit)+' · '+esc(displayPosition)+' · Dinilai oleh '+esc(evaluator?memberName(evaluator):"Pengurus")+'</div></div><span class="badge '+(e.status==="submitted"?"gold":e.status==="reviewed"?"":"grey")+'">'+esc(e.status==="submitted"?"Terkirim":e.status==="reviewed"?"Ditinjau":"Draft")+'</span></div><p>'+esc(e.strengths||"Belum ada catatan kekuatan.")+'</p><div class="small"><strong>Nilai akhir: '+score+(score==="—"?"":" / 100")+'</strong> <span class="muted">· '+dateText(e.created_at)+'</span></div><div class="tiny muted" style="margin-top:7px">Perbaikan: '+esc(e.improvements||"—")+' · Kendala: '+esc(e.obstacles||"—")+' · Rekomendasi: '+esc(e.recommendations||"—")+'</div>'+reviewAction+bureauReportAction+'</article>';
+  const scoreDetails=values.map(s=>{
+    const c=state.criteria.find(x=>x.id===s.criterion_id);
+    return c?'<div class="score-reason-row"><div><strong>'+esc(c.name)+'</strong><span>'+Number(s.score)+'/5 · Bobot '+Number(c.weight)+'%</span></div><p>'+esc(s.notes||"Belum ada alasan tertulis.")+'</p></div>':"";
+  }).join("");
+  const reviewAction=isAdmin()&&e.status==="submitted" ? '<button class="btn btn-ghost" data-review-evaluation="'+e.id+'">Tandai sudah ditinjau</button>' : "";
+  const bureauReportAction=bureauTarget?'<button class="btn btn-ghost" data-print-bureau="'+bureauTarget.id+'">Cetak rapor biro</button>':"";
+  const driveAllowed=isAdmin()||evaluator?.user_id===state.user?.id;
+  const driveAction=e.drive_file_url?'<a class="btn btn-ghost" href="'+esc(e.drive_file_url)+'" target="_blank" rel="noopener">Buka PDF di Drive</a>':(driveAllowed?'<button class="btn btn-ghost" data-export-evaluation="'+e.id+'">Ekspor ke Drive</button>':"");
+  const cycle=esc(evaluationCycleLabel(e));
+  return '<article class="eval-card"><div class="eval-meta"><div><h4>'+esc(displayName)+'</h4><div class="tiny muted">'+esc(displayUnit)+' · '+esc(displayPosition)+' · Dinilai oleh '+esc(evaluator?memberName(evaluator):"Pengurus")+'</div><div class="evaluation-cycle-label">'+cycle+'</div></div><span class="badge '+(e.status==="submitted"?"gold":e.status==="reviewed"?"":"grey")+'">'+esc(e.status==="submitted"?"Terkirim":e.status==="reviewed"?"Ditinjau":"Draft")+'</span></div><p>'+esc(e.strengths||"Belum ada catatan kekuatan.")+'</p><div class="small"><strong>Nilai akhir: '+score+(score==="—"?"":" / 100")+'</strong> <span class="muted">· '+dateText(e.created_at)+'</span></div><div class="tiny muted" style="margin-top:7px">Perbaikan: '+esc(e.improvements||"—")+' · Kendala: '+esc(e.obstacles||"—")+' · Rekomendasi: '+esc(e.recommendations||"—")+'</div>'+
+    '<details class="score-reasons"><summary>Lihat skor dan alasan per indikator ('+values.length+')</summary>'+(scoreDetails||'<p class="muted">Belum ada rincian skor.</p>')+'</details>'+
+    '<div class="eval-card-actions">'+reviewAction+bureauReportAction+driveAction+'</div></article>';
 }
 function renderEvaluationForm(kind,targets,criteria,p,evaluator) {
   const isBureau=kind==="bureau";
@@ -517,10 +535,11 @@ function renderEvaluationForm(kind,targets,criteria,p,evaluator) {
   return '<section class="panel evaluation-form-panel"><div class="panel-head"><div><h3>'+title+'</h3><p>'+description+'</p></div><span class="badge gold">'+esc(p.name)+'</span></div>'+
     '<form id="'+formId+'" data-evaluation-kind="'+kind+'">'+
     '<div class="field"><label>'+selectLabel+'</label><select name="subject_ref" required><option value="">'+selectPlaceholder+'</option>'+targetOptions+'</select></div>'+
+    '<div class="form-grid evaluation-cycle-controls"><div class="field"><label>Siklus penilaian</label><select name="evaluation_cycle" required><option value="monthly">Rutin bulanan</option><option value="midterm">Tengah periode</option><option value="full_period">Seluruh periode</option></select></div><div class="field evaluation-month-field"><label>Bulan penilaian</label><input type="month" name="evaluation_month" value="'+new Date().toISOString().slice(0,7)+'" required></div></div>'+
     '<div class="notice">'+(isBureau
       ?"Indikator dan catatan berikut menilai kinerja biro secara keseluruhan. Untuk menilai koordinator atau anggota tertentu, gunakan Penilaian Individu."
       :"Formulir ini hanya menerima sasaran individu. Untuk menilai kinerja satu biro secara keseluruhan, gunakan Penilaian Biro.")+' Skala nilai 1–5; bobot indikator berjumlah 100%.</div>'+
-    criteria.map(c=>'<div class="criterion-row"><div><strong>'+esc(c.name)+' <span class="muted">('+Number(c.weight)+'%)</span></strong><small>'+esc(c.description||"")+'</small></div><select name="score_'+c.id+'" required><option value="3">3 · Cukup</option><option value="1">1 · Sangat kurang</option><option value="2">2 · Kurang</option><option value="4">4 · Baik</option><option value="5">5 · Sangat baik</option></select></div>').join("")+
+    criteria.map(c=>'<div class="criterion-entry"><div class="criterion-row"><div><strong>'+esc(c.name)+' <span class="muted">('+Number(c.weight)+'%)</span></strong><small>'+esc(c.description||"")+'</small></div><select name="score_'+c.id+'" required><option value="3">3 · Cukup</option><option value="1">1 · Sangat kurang</option><option value="2">2 · Kurang</option><option value="4">4 · Baik</option><option value="5">5 · Sangat baik</option></select></div><div class="field criterion-reason-field"><label>Alasan memilih skala ini</label><textarea name="notes_'+c.id+'" rows="2" required minlength="3" placeholder="Jelaskan bukti, capaian, atau kondisi yang mendasari skor ini…"></textarea></div></div>').join("")+
     '<div class="field"><label>Hal yang sudah berjalan baik</label><textarea name="strengths" placeholder="'+(isBureau?"Tuliskan capaian utama dan praktik baik biro…":"Tuliskan capaian atau praktik baik individu…")+'"></textarea></div>'+
     '<div class="field"><label>Hal yang perlu ditingkatkan</label><textarea name="improvements" placeholder="Tuliskan hal yang perlu diperbaiki…"></textarea></div>'+
     '<div class="field"><label>Kendala yang dihadapi</label><textarea name="obstacles" placeholder="Tuliskan kendala yang ditemukan…"></textarea></div>'+
@@ -705,10 +724,10 @@ function printBureauReport(unitId) {
   const entries=evaluations.map((e,index)=>{
     const rows=state.scores.filter(score=>score.evaluation_id===e.id).map(score=>{
       const criterion=state.criteria.find(c=>c.id===score.criterion_id);
-      return criterion?'<tr><td>'+esc(criterion.name)+'</td><td>'+Number(criterion.weight)+'%</td><td>'+Number(score.score)+'/5</td></tr>':"";
+      return criterion?'<tr><td>'+esc(criterion.name)+'</td><td>'+Number(criterion.weight)+'%</td><td>'+Number(score.score)+'/5</td><td>'+esc(score.notes||"—")+'</td></tr>':"";
     }).join("");
     const final=scoreForEvaluation(e);
-    return '<section class="entry"><h2>Penilaian '+(index+1)+' · '+dateText(e.created_at)+'</h2><p class="score">Nilai akhir: <strong>'+(final===null?"—":final.toFixed(1)+" / 100")+'</strong></p><table><thead><tr><th>Indikator</th><th>Bobot</th><th>Skor</th></tr></thead><tbody>'+rows+'</tbody></table><h3>Kekuatan</h3><p>'+esc(e.strengths||"—")+'</p><h3>Hal yang perlu ditingkatkan</h3><p>'+esc(e.improvements||"—")+'</p><h3>Kendala</h3><p>'+esc(e.obstacles||"—")+'</p><h3>Rekomendasi</h3><p>'+esc(e.recommendations||"—")+'</p></section>';
+    return '<section class="entry"><h2>Penilaian '+(index+1)+' · '+esc(evaluationCycleLabel(e))+' · '+dateText(e.created_at)+'</h2><p class="score">Nilai akhir: <strong>'+(final===null?"—":final.toFixed(1)+" / 100")+'</strong></p><table><thead><tr><th>Indikator</th><th>Bobot</th><th>Skor</th><th>Alasan penilaian</th></tr></thead><tbody>'+rows+'</tbody></table><h3>Kekuatan</h3><p>'+esc(e.strengths||"—")+'</p><h3>Hal yang perlu ditingkatkan</h3><p>'+esc(e.improvements||"—")+'</p><h3>Kendala</h3><p>'+esc(e.obstacles||"—")+'</p><h3>Rekomendasi</h3><p>'+esc(e.recommendations||"—")+'</p></section>';
   }).join("") || "<p>Belum ada penilaian untuk biro ini.</p>";
   const popup=window.open("","_blank");
   if(!popup){toast("Izinkan pop-up browser untuk mencetak rapor biro.",true);return;}
@@ -934,6 +953,16 @@ async function handleAuth(form) {
     toast(signup?"Akun berhasil dibuat.":"Berhasil masuk ke SIGAP.");
   }
 }
+async function exportEvaluationToDrive(evaluationId,quiet=false){
+  const response=await fetch(API+"/functions/v1/export-evaluation-to-drive",{
+    method:"POST",
+    headers:{"apikey":KEY,"Authorization":"Bearer "+(state.session?.access_token||""),"Content-Type":"application/json"},
+    body:JSON.stringify({evaluation_id:evaluationId})
+  });
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok) throw new Error(payload.error||"Ekspor ke Google Drive gagal.");
+  return payload;
+}
 async function submitEvaluation(form,expectedKind) {
   const values=Object.fromEntries(new FormData(form).entries());
   const p=periodActive(); const evaluator=ownEvaluatorMembership();
@@ -944,20 +973,40 @@ async function submitEvaluation(form,expectedKind) {
   if(!subjectId || !valid) throw new Error(kind==="bureau"?"Pilih biro pada formulir Penilaian Biro.":"Pilih individu pada formulir Penilaian Individu.");
   const allowedTargets=kind==="bureau"?bureauEvaluationTargets():individualEvaluationTargets();
   if(!allowedTargets.some(target=>target.ref===values.subject_ref)) throw new Error("Sasaran penilaian berada di luar lingkup kewenangan Anda.");
+  const cycle=values.evaluation_cycle||"monthly";
+  if(!["monthly","midterm","full_period"].includes(cycle)) throw new Error("Pilih siklus penilaian yang valid.");
+  const month=cycle==="monthly"?String(values.evaluation_month||""):"";
+  if(cycle==="monthly" && !/^\\d{4}-\\d{2}$/.test(month)) throw new Error("Pilih bulan penilaian.");
   const criteria=state.criteria.filter(c=>c.period_id===null || c.period_id===p.id);
-  const created=await api("evaluations",{method:"POST",body:JSON.stringify({
-    period_id:p.id,evaluator_membership_id:evaluator.id,
-    subject_membership_id:subjectType==="membership"?subjectId:null,
-    subject_roster_id:subjectType==="roster"?subjectId:null,
-    subject_unit_id:subjectType==="unit"?subjectId:null,
-    status:"draft",strengths:values.strengths||null,improvements:values.improvements||null,
-    obstacles:values.obstacles||null,recommendations:values.recommendations||null
-  })});
-  const evaluation=Array.isArray(created)?created[0]:created;
-  const scores=criteria.map(c=>({evaluation_id:evaluation.id,criterion_id:c.id,score:Number(values["score_"+c.id]||3)}));
-  if(scores.length) await api("evaluation_scores",{method:"POST",body:JSON.stringify(scores)});
-  await api("evaluations?id=eq."+evaluation.id,{method:"PATCH",body:JSON.stringify({status:"submitted",submitted_at:new Date().toISOString()})});
-  toast(kind==="bureau"?"Penilaian biro berhasil dikirim.":"Penilaian individu berhasil dikirim.");
+  if(!criteria.length) throw new Error("Indikator penilaian untuk periode ini belum tersedia.");
+  for(const c of criteria){
+    const reason=String(values["notes_"+c.id]||"").trim();
+    if(reason.length<3) throw new Error("Isi alasan penilaian untuk indikator: "+c.name+".");
+  }
+  const evaluationId=crypto.randomUUID();
+  await api("evaluations",{
+    method:"POST",
+    headers:{"Prefer":"return=minimal"},
+    body:JSON.stringify({
+      id:evaluationId,period_id:p.id,evaluator_membership_id:evaluator.id,
+      subject_membership_id:subjectType==="membership"?subjectId:null,
+      subject_roster_id:subjectType==="roster"?subjectId:null,
+      subject_unit_id:subjectType==="unit"?subjectId:null,
+      evaluation_cycle:cycle,evaluation_month:cycle==="monthly"?month+"-01":null,
+      status:"draft",strengths:values.strengths||null,improvements:values.improvements||null,
+      obstacles:values.obstacles||null,recommendations:values.recommendations||null
+    })
+  });
+  const scores=criteria.map(c=>({
+    evaluation_id:evaluationId,criterion_id:c.id,score:Number(values["score_"+c.id]||3),
+    notes:String(values["notes_"+c.id]||"").trim()
+  }));
+  if(scores.length) await api("evaluation_scores",{method:"POST",headers:{"Prefer":"return=minimal"},body:JSON.stringify(scores)});
+  await api("evaluations?id=eq."+evaluationId,{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({status:"submitted",submitted_at:new Date().toISOString()})});
+  let driveExported=false;
+  try{await exportEvaluationToDrive(evaluationId,true);driveExported=true;}
+  catch(error){console.warn("Ekspor Drive belum berhasil:",error.message);}
+  toast(driveExported?"Penilaian tersimpan dan PDF berhasil dikirim ke Google Drive.":"Penilaian tersimpan. Ekspor Drive belum aktif atau belum berhasil dikonfigurasi.");
   await loadData(); state.evaluationMode=kind; state.view="evaluations"; renderShell();
 }
 async function submitReport(form) {
@@ -1082,6 +1131,13 @@ document.addEventListener("click",async event=>{
     } catch(e){toast(e.message,true);toggleRoster.disabled=false;}
     return;
   }
+  const exportEval=event.target.closest("[data-export-evaluation]");
+  if(exportEval){
+    exportEval.disabled=true;
+    try{await exportEvaluationToDrive(exportEval.dataset.exportEvaluation);await loadData();renderShell();toast("PDF penilaian berhasil disimpan ke Google Drive.");}
+    catch(e){toast(e.message,true);exportEval.disabled=false;}
+    return;
+  }
   const review=event.target.closest("[data-review-evaluation]");
   if(review){review.disabled=true;try{await api("evaluations?id=eq."+review.dataset.reviewEvaluation,{method:"PATCH",body:JSON.stringify({status:"reviewed",reviewed_at:new Date().toISOString()})});toast("Penilaian telah ditandai ditinjau.");await loadData();renderShell();}catch(e){toast(e.message,true);review.disabled=false;}return;}
   const editReport=event.target.closest("[data-edit-report]");
@@ -1139,6 +1195,15 @@ document.addEventListener("keydown",event=>{
   else {renderShell();toast("Tidak ada data yang cocok dengan pencarian.",true);}
 });
 document.addEventListener("change",event=>{
+  if(event.target.matches("select[name='evaluation_cycle']")){
+    const form=event.target.closest("form");
+    const monthWrap=form?.querySelector(".evaluation-month-field");
+    const monthInput=form?.elements.namedItem("evaluation_month");
+    const monthly=event.target.value==="monthly";
+    if(monthWrap)monthWrap.hidden=!monthly;
+    if(monthInput)monthInput.required=monthly;
+  }
+
   if(event.target.matches(".account-edit-form select[name='membership_id']")){
     const form=event.target.closest("form");
     const account=state.adminAccounts.find(a=>a.id===form?.dataset.accountId);
